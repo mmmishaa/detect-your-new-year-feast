@@ -1,0 +1,252 @@
+classes:
+  0: drink
+  1: glass
+  2: mandarin
+  3: fruit
+  4: vegetable
+  5: salad
+  6: meat
+  7: fish
+  8: sandwich
+  9: snack
+  10: dessert
+  11: decor
+
+sources:
+  coco:
+    drink: ["bottle"]
+    glass: ["wine glass", "cup"]
+    mandarin: ["orange"]
+    fruit: ["apple", "banana"]
+    vegetable: ["broccoli", "carrot"]
+    salad: []
+    meat: []
+    fish: []
+    sandwich: ["sandwich"]
+    snack: []
+    dessert: ["cake", "donut"]
+    decor: []
+
+  lvis:
+    drink:
+      - "bottle"
+      - "wine_bottle"
+      - "beer_bottle"
+      - "water_bottle"
+      - "thermos_bottle"
+      - "pitcher_(vessel_for_liquid)"
+      - "water_jug"
+      - "beer_can"
+      - "pop_(soda)"
+      - "liquor"
+      - "vodka"
+    glass:
+      - "wineglass"
+      - "flute_glass"
+      - "shot_glass"
+      - "chalice"
+      - "glass_(drink_container)"
+      - "cup"
+      - "mug"
+      - "teacup"
+      - "Dixie_cup"
+    mandarin:
+      - "mandarin_orange"
+      - "clementine"
+      - "orange_(fruit)"
+      - "lemon"
+      - "lime"
+    fruit:
+      - "apple"
+      - "apricot"
+      - "avocado"
+      - "banana"
+      - "blackberry"
+      - "blueberry"
+      - "cherry"
+      - "coconut"
+      - "date_(fruit)"
+      - "fig_(fruit)"
+      - "grape"
+      - "kiwi_fruit"
+      - "melon"
+      - "papaya"
+      - "peach"
+      - "pear"
+      - "persimmon"
+      - "pineapple"
+      - "raspberry"
+      - "strawberry"
+      - "watermelon"
+    vegetable:
+      - "asparagus"
+      - "bell_pepper"
+      - "broccoli"
+      - "carrot"
+      - "cauliflower"
+      - "celery"
+      - "chili_(vegetable)"
+      - "cucumber"
+      - "eggplant"
+      - "garlic"
+      - "green_onion"
+      - "lettuce"
+      - "mushroom"
+      - "onion"
+      - "pepper"
+      - "radish"
+      - "tomato"
+      - "zucchini"
+    salad:
+      - "salad"
+    meat:
+      - "beef_(food)"
+      - "steak_(food)"
+      - "turkey_(food)"
+      - "lamb-chop"
+      - "rib_(food)"
+      - "sausage"
+      - "ham"
+      - "salami"
+      - "meatball"
+      - "drumstick"
+    fish:
+      - "salmon_(food)"
+      - "fish_(food)"
+      - "prawn"
+      - "crabmeat"
+      - "squid_(food)"
+      - "sushi"
+    sandwich:
+      - "sandwich"
+      - "toast_(food)"
+    snack:
+      - "string_cheese"
+      - "cracker"
+      - "pretzel"
+      - "crisp_(potato_chip)"
+      - "pickle"
+      - "almond"
+      - "nut"
+      - "boiled_egg"
+      - "egg"
+      - "hummus"
+    dessert:
+      - "cake"
+      - "birthday_cake"
+      - "chocolate_cake"
+      - "wedding_cake"
+      - "cupcake"
+      - "cookie"
+      - "candy_bar"
+      - "candy_cane"
+      - "mint_candy"
+      - "lollipop"
+      - "chocolate_bar"
+      - "chocolate_mousse"
+      - "brownie"
+      - "doughnut"
+      - "muffin"
+      - "pastry"
+      - "pie"
+      - "eclair"
+      - "pudding"
+      - "truffle_(chocolate)"
+      - "waffle"
+    decor:
+      - "candle"
+      - "Christmas_tree"
+      - "tinsel"
+      - "sparkler_(fireworks)"
+      - "wreath"
+      - "pinecone"
+      - "balloon"
+      - "bow_(decorative_ribbons)"
+      - "lantern"
+
+  foodseg103:
+    drink: []
+    glass: []
+    mandarin:
+      - "orange"
+      - "lemon"
+    fruit:
+      - "apple"
+      - "apricot"
+      - "avocado"
+      - "banana"
+      - "blueberry"
+      - "cherry"
+      - "date"
+      - "fig"
+      - "grape"
+      - "kiwi"
+      - "mango"
+      - "melon"
+      - "peach"
+      - "pear"
+      - "pineapple"
+      - "raspberry"
+      - "strawberry"
+      - "watermelon"
+    vegetable:
+      - "asparagus"
+      - "broccoli"
+      - "cabbage"
+      - "carrot"
+      - "cauliflower"
+      - "celery stick"
+      - "corn"
+      - "cucumber"
+      - "eggplant"
+      - "French beans"
+      - "garlic"
+      - "green beans"
+      - "lettuce"
+      - "okra"
+      - "onion"
+      - "pepper"
+      - "pumpkin"
+      - "snow peas"
+      - "spring onion"
+      - "tomato"
+      - "white radish"
+      - "king oyster mushroom"
+      - "shiitake"
+      - "enoki mushroom"
+      - "oyster mushroom"
+      - "white button mushroom"
+    salad:
+      - "salad"
+    meat:
+      - "steak"
+      - "pork"
+      - "chicken duck"
+      - "sausage"
+      - "fried meat"
+      - "lamb"
+    fish:
+      - "fish"
+      - "shrimp"
+      - "crab"
+      - "shellfish"
+    sandwich: []
+    snack:
+      - "cheese butter"
+      - "olives"
+      - "almond"
+      - "cashew"
+      - "walnut"
+      - "peanut"
+      - "egg"
+      - "popcorn"
+    dessert:
+      - "cake"
+      - "candy"
+      - "chocolate"
+      - "biscuit"
+      - "pie"
+      - "egg tart"
+      - "pudding"
+      - "ice cream"
+    decor: []
