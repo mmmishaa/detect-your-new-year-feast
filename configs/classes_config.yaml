@@ -54,8 +54,6 @@ sources:
       - "mandarin_orange"
       - "clementine"
       - "orange_(fruit)"
-      - "lemon"
-      - "lime"
     fruit:
       - "apple"
       - "apricot"
@@ -160,8 +158,6 @@ sources:
       - "sparkler_(fireworks)"
       - "wreath"
       - "pinecone"
-      - "balloon"
-      - "bow_(decorative_ribbons)"
       - "lantern"
 
   foodseg103:
@@ -169,7 +165,6 @@ sources:
     glass: []
     mandarin:
       - "orange"
-      - "lemon"
     fruit:
       - "apple"
       - "apricot"
@@ -248,5 +243,4 @@ sources:
       - "pie"
       - "egg tart"
       - "pudding"
-      - "ice cream"
     decor: []
