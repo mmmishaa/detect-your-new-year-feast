@@ -1,5 +1,6 @@
 docs/
 AGENTS.md
-data/
+/data
 __pycache__/
 new_year_tables_dataset
+.vscode/

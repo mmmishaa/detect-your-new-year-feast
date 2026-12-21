@@ -10,6 +10,8 @@ dependencies = [
     "pandas>=3.1.2",
     "pillow>=13.0.0",
     "requests>=2.34.2",
+    "torch>=2.16.0",
+    "torchvision>=0.29.2",
     "yandex-images-crawler>=1.3.1",
     "yandex-searcher>=0.0.3",
 ]
