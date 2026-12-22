@@ -11,8 +11,8 @@ def train_one_epoch(model, train_loader, optimizer, criterion, scaler, device):
     use_amp = (device_type == "cuda" and scaler is not None)
     if scaler is None:
         scaler = torch.amp.GradScaler(device_type, enabled=False)
-        
-    for images, targets in tqdm(train_loader, desc="Training"):
+
+    for images, targets in tqdm(train_loader, desc="Training", leave=False):
         optimizer.zero_grad(set_to_none=True)
         images = [img.to(device) for img in images]
         targets = [{"boxes": target["boxes"].to(device), "labels": target["labels"].to(device)} for target in targets]
@@ -53,7 +53,7 @@ def train(
     history = []
     best_val_map = -1
     skipped_batches_all = 0
-    for epoch in tqdm(range(epochs)):
+    for epoch in tqdm(range(epochs), desc="Epoch"):
         train_loss, skipped_batches = train_one_epoch(model, train_loader, optimizer, criterion, scaler, device)
         per_class_val_ap, val_map = evaluate(model, device=device, **test_config)
         skipped_batches_all += skipped_batches

@@ -7,7 +7,7 @@ def evaluate(model, classes, test_loader, iou_threshold, label_offset, device):
     model.eval()
     gts = {class_id: [] for class_id in classes}
     preds = {class_id: [] for class_id in classes}
-    for images, targets in tqdm(test_loader, desc="Evaluation"):
+    for images, targets in tqdm(test_loader, desc="Evaluation", leave=False):
         images = [img.to(device) for img in images]
         outputs = model(images)
         for output, target in zip(outputs, targets):
