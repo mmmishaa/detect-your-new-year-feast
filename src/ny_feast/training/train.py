@@ -58,6 +58,8 @@ def train(
         per_class_val_ap, val_map = evaluate(model, device=device, **test_config)
         skipped_batches_all += skipped_batches
         print(f"Epoch: {epoch + 1} Train Loss: {train_loss:.4f} Val mAP: {val_map:.4f} Skipped Batches: {skipped_batches_all}")
+        if skipped_batches > 100:
+            break
         history.append({"epoch": epoch + 1, "train_loss": train_loss, "val_map": val_map, "per_class_val_ap": per_class_val_ap})
 
         if val_map > best_val_map:
