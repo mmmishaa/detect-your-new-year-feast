@@ -11,13 +11,29 @@ class AnchorFreeCnn(nn.Module):
 
         self.backbone = backbone
         ch3, ch4, ch5 = backbone.feature_info.channels()
+        self.strides = backbone.feature_info.reduction()
         self.fpn = FPN(out_ch=fpn_ch, ch3=ch3, ch4=ch4, ch5=ch5)
         self.head = SharedDecoupledHead(in_ch=fpn_ch, num_classes=num_classes)
+
+    def _build_grid(self, fpn_out):
+        strides = []
+        points = []
+        for p_level, stride in zip(fpn_out, self.backbone.feature_info.reduction()):
+            H, W = p_level.shape[-2:]
+            device, dtype = p_level.device, p_level.dtype
+            ys, xs = torch.meshgrid(torch.arange(H, device=device, dtype=dtype), torch.arange(W, device=device, dtype=dtype), indexing="ij")
+            points_level = torch.stack([(xs + 0.5) * stride, (ys + 0.5) * stride], dim=-1).reshape(-1, 2)
+            points.append(points_level)
+            strides.append(torch.full((H * W,), stride, device=device, dtype=dtype))
+        points = torch.cat(points)
+        strides = torch.cat(strides)
+
+        return points, strides
 
     def forward(self, x):
         if isinstance(x, (list, tuple)):
             x = torch.stack(x, dim=0)
-            
+
         features = self.backbone(x)
         fpn_out = self.fpn(*features)
         head_out = self.head(fpn_out)
