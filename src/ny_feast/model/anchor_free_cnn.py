@@ -1,0 +1,170 @@
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import math
+
+class AnchorFreeCnn(nn.Module):
+
+    def __init__(self, backbone, num_classes, fpn_ch=128):
+
+        super().__init__()
+
+        self.backbone = backbone
+        ch3, ch4, ch5 = backbone.feature_info.channels()
+        self.fpn = FPN(out_ch=fpn_ch, ch3=ch3, ch4=ch4, ch5=ch5)
+        self.head = SharedDecoupledHead(in_ch=fpn_ch, num_classes=num_classes)
+
+    def forward(self, x):
+        features = self.backbone(x)
+        fpn_out = self.fpn(*features)
+        head_out = self.head(fpn_out)
+
+        return head_out
+
+class DepthwiseSeparableConv(nn.Module):
+
+    def __init__(self, in_ch):
+
+        super().__init__()
+
+        self.dws_conv = nn.Sequential(
+            nn.Conv2d(
+                in_channels=in_ch,
+                out_channels=in_ch,
+                kernel_size=3,
+                stride=1,
+                padding=1,
+                groups=in_ch,
+                bias=False
+            ),
+            nn.Conv2d(
+                in_channels=in_ch,
+                out_channels=in_ch,
+                kernel_size=1,
+                stride=1,
+                padding=0,
+                bias=False
+            ),
+            nn.BatchNorm2d(num_features=in_ch),
+            nn.SiLU()
+        )
+
+    def forward(self, x):
+        return self.dws_conv(x)
+
+class FPN(nn.Module):
+
+    def __init__(self, out_ch, ch3, ch4, ch5):
+
+        super().__init__()
+
+        self.lat_conv5 = nn.Conv2d(
+            in_channels=ch5,
+            out_channels=out_ch,
+            kernel_size=1,
+            stride=1,
+            padding=0
+        )
+        self.lat_conv4 = nn.Conv2d(
+            in_channels=ch4,
+            out_channels=out_ch,
+            kernel_size=1,
+            stride=1,
+            padding=0
+        )
+        self.lat_conv3 = nn.Conv2d(
+            in_channels=ch3,
+            out_channels=out_ch,
+            kernel_size=1,
+            stride=1,
+            padding=0
+        )
+
+        self.dws_conv5 = DepthwiseSeparableConv(in_ch=out_ch)
+        self.dws_conv4 = DepthwiseSeparableConv(in_ch=out_ch)
+        self.dws_conv3 = DepthwiseSeparableConv(in_ch=out_ch)
+        
+
+    def forward(self, C3, C4, C5):
+        lat5 = self.lat_conv5(C5)
+        P5 = self.dws_conv5(lat5)
+
+        lat4 = self.lat_conv4(C4)
+        lat5_up = F.interpolate(lat5, size=lat4.shape[-2:], mode="nearest")
+        lat4 = lat4 + lat5_up
+        P4 = self.dws_conv4(lat4)
+
+        lat3 = self.lat_conv3(C3)
+        lat4_up = F.interpolate(lat4, size=lat3.shape[-2:], mode="nearest")
+        lat3 = lat3 + lat4_up
+        P3 = self.dws_conv3(lat3)
+
+        return P3, P4, P5
+
+class SharedDecoupledHead(nn.Module):
+
+    def __init__(self, in_ch=128, num_classes=12, num_levels=3, prior_prob=0.01):
+
+        super().__init__()
+
+        self.cls_tower = nn.Sequential(
+            DepthwiseSeparableConv(in_ch=in_ch),
+            DepthwiseSeparableConv(in_ch=in_ch)
+        )
+        self.cls_pred = nn.Conv2d(
+            in_channels=in_ch,
+            out_channels=num_classes,
+            kernel_size=1,
+            stride=1,
+            padding=0
+        )
+        bias_value = -math.log((1.0 - prior_prob) / prior_prob)
+        nn.init.constant_(self.cls_pred.bias, bias_value)
+
+        self.reg_tower = nn.Sequential(
+            DepthwiseSeparableConv(in_ch=in_ch),
+            DepthwiseSeparableConv(in_ch=in_ch)
+        )
+        self.reg_pred = nn.Sequential(
+            nn.Conv2d(
+                in_channels=in_ch,
+                out_channels=4,
+                kernel_size=1,
+                stride=1,
+                padding=0
+            ),
+            nn.Softplus(),
+        )
+
+        self.log_scales = nn.Parameter(torch.zeros(num_levels))
+
+        self.ctr_pred = nn.Conv2d(
+            in_channels=in_ch,
+            out_channels=1,
+            kernel_size=1,
+            stride=1,
+            padding=0
+        )
+
+    def forward(self, features):
+        all_out = {"cls": [], "reg": [], "ctr": []}
+        for idx, p_level in enumerate(features):
+            cls_tower = self.cls_tower(p_level)
+            cls_pred = self.cls_pred(cls_tower)
+
+            reg_tower = self.reg_tower(p_level)
+            reg_pred = self.reg_pred(reg_tower) * torch.exp(self.log_scales[idx])
+
+            ctr_pred = self.ctr_pred(reg_tower)
+
+            all_out["cls"].append(cls_pred.permute(0, 2, 3, 1).flatten(1, 2))
+            all_out["reg"].append(reg_pred.permute(0, 2, 3, 1).flatten(1, 2))
+            all_out["ctr"].append(ctr_pred.permute(0, 2, 3, 1).flatten(1, 2))
+
+        cls_all = torch.cat(all_out["cls"], dim=1)
+        reg_all = torch.cat(all_out["reg"], dim=1)
+        ctr_all = torch.cat(all_out["ctr"], dim=1)
+
+        return cls_all, reg_all, ctr_all
+        
+
