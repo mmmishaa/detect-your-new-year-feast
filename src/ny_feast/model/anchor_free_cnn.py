@@ -15,6 +15,9 @@ class AnchorFreeCnn(nn.Module):
         self.head = SharedDecoupledHead(in_ch=fpn_ch, num_classes=num_classes)
 
     def forward(self, x):
+        if isinstance(x, (list, tuple)):
+            x = torch.stack(x, dim=0)
+            
         features = self.backbone(x)
         fpn_out = self.fpn(*features)
         head_out = self.head(fpn_out)
