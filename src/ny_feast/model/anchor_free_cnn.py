@@ -2,10 +2,11 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import math
+from ny_feast.model.decode_func import decode_and_nms
 
 class AnchorFreeCnn(nn.Module):
 
-    def __init__(self, backbone, num_classes, fpn_ch=128):
+    def __init__(self, backbone, num_classes, score_threshold, nms_iou_threshold, max_boxes=100, fpn_ch=128):
 
         super().__init__()
 
@@ -15,10 +16,14 @@ class AnchorFreeCnn(nn.Module):
         self.fpn = FPN(out_ch=fpn_ch, ch3=ch3, ch4=ch4, ch5=ch5)
         self.head = SharedDecoupledHead(in_ch=fpn_ch, num_classes=num_classes)
 
+        self.score_threshold = score_threshold
+        self.nms_iou_threshold = nms_iou_threshold
+        self.max_boxes = max_boxes
+
     def _build_grid(self, fpn_out):
         strides = []
         points = []
-        for p_level, stride in zip(fpn_out, self.backbone.feature_info.reduction()):
+        for p_level, stride in zip(fpn_out, self.strides):
             H, W = p_level.shape[-2:]
             device, dtype = p_level.device, p_level.dtype
             ys, xs = torch.meshgrid(torch.arange(H, device=device, dtype=dtype), torch.arange(W, device=device, dtype=dtype), indexing="ij")
@@ -34,11 +39,20 @@ class AnchorFreeCnn(nn.Module):
         if isinstance(x, (list, tuple)):
             x = torch.stack(x, dim=0)
 
+        img_h, img_w = x.shape[-2:]
+
         features = self.backbone(x)
         fpn_out = self.fpn(*features)
-        head_out = self.head(fpn_out)
+        cls_all, reg_all, ctr_all = self.head(fpn_out)
 
-        return head_out
+        points, strides = self._build_grid(fpn_out)
+
+        if self.training:
+            return {"cls": cls_all, "reg": reg_all, "ctr": ctr_all, "points": points, "strides": strides}
+        else:
+            output = decode_and_nms(cls_all, reg_all, ctr_all, points, strides, self.score_threshold, self.nms_iou_threshold, img_h, img_w, self.max_boxes)
+            return output
+                
 
 class DepthwiseSeparableConv(nn.Module):
 
