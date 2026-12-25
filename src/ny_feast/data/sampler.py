@@ -51,5 +51,5 @@ class BalancedDomainSampler(torch.utils.data.Sampler):
         return iter(current_epoch)
     
     def __len__(self):
-        return len(self.epoch_size)
+        return self.epoch_size
 
