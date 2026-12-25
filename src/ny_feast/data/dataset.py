@@ -4,6 +4,7 @@ import json
 from collections import defaultdict
 from PIL import Image
 import torchvision.transforms.v2 as v2
+from torchvision import tv_tensors
 
 class NYDataset(Dataset):
     
@@ -37,8 +38,16 @@ class NYDataset(Dataset):
     def __len__(self):
         return len(self.images)
 
-    def apply_transforms(self, image, boxes, labels, transforms):
-        image = v2.Compose([v2.ToImage(), v2.ToDtype(torch.float32, scale=True)])(image)
+    def apply_transforms(self, image, boxes, labels):
+        boxes = tv_tensors.BoundingBoxes(boxes, format="XYXY", canvas_size=image.size[::-1])
+        if self.transforms is None:
+            image = v2.Compose([v2.ToImage(), v2.ToDtype(torch.float32, scale=True)])(image)
+        else:
+            target = {"boxes": boxes, "labels": labels}
+            image, target = self.transforms(image, target)
+            boxes, labels = target["boxes"], target["labels"]
+
+        boxes = boxes.as_subclass(torch.Tensor)
         return image, boxes, labels
     
     def __getitem__(self, idx):
@@ -53,7 +62,7 @@ class NYDataset(Dataset):
             labels = torch.tensor([ant["category_id"] + self.label_offset for ant in ants], dtype=torch.int64)
 
         orig_size = image.size[::-1] # H, W
-        image, boxes, labels = self.apply_transforms(image, boxes, labels, self.transforms)
+        image, boxes, labels = self.apply_transforms(image, boxes, labels)
         target = {
             "boxes": boxes,
             "labels": labels,
