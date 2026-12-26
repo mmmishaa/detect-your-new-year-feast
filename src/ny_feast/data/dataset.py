@@ -5,6 +5,7 @@ from collections import defaultdict
 from PIL import Image
 import torchvision.transforms.v2 as v2
 from torchvision import tv_tensors
+from torchvision.io import decode_image, ImageReadMode
 
 class NYDataset(Dataset):
     
@@ -39,7 +40,7 @@ class NYDataset(Dataset):
         return len(self.images)
 
     def apply_transforms(self, image, boxes, labels):
-        boxes = tv_tensors.BoundingBoxes(boxes, format="XYXY", canvas_size=image.size[::-1])
+        boxes = tv_tensors.BoundingBoxes(boxes, format="XYXY", canvas_size=tuple(image.shape[-2:]))
         if self.transforms is None:
             image = v2.Compose([v2.ToImage(), v2.ToDtype(torch.float32, scale=True)])(image)
         else:
@@ -52,7 +53,7 @@ class NYDataset(Dataset):
     
     def __getitem__(self, idx):
         image_data = self.images[idx]
-        image = Image.open(self.images_paths[image_data["source"]] / image_data["file_name"]).convert("RGB")
+        image = decode_image(str(self.images_paths[image_data["source"]] / image_data["file_name"]), mode=ImageReadMode.RGB)
         ants = self.ant_by_image[image_data["id"]]
         if len(ants) == 0:
             boxes = torch.zeros((0, 4), dtype=torch.float32)
@@ -61,7 +62,7 @@ class NYDataset(Dataset):
             boxes = torch.tensor([ant["bbox"] for ant in ants], dtype=torch.float32)
             labels = torch.tensor([ant["category_id"] + self.label_offset for ant in ants], dtype=torch.int64)
 
-        orig_size = image.size[::-1] # H, W
+        orig_size = tuple(image.shape[-2:]) # H, W
         image, boxes, labels = self.apply_transforms(image, boxes, labels)
         target = {
             "boxes": boxes,

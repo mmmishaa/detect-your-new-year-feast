@@ -32,7 +32,7 @@ def build_train_transforms(img_size=512, fill_value=114):
     transforms = v2.Compose([
         v2.ToImage(),
         v2.Resize(size=None, max_size=640, antialias=True),
-        v2.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.02),
+        v2.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.0),
         v2.RandomZoomOut(fill=fill_value, side_range=(1.0, 2.0), p=0.5),
         v2.RandomApply([v2.RandomIoUCrop(min_scale=0.5, max_scale=1.0)], p=0.5),
         v2.RandomHorizontalFlip(p=0.5),
