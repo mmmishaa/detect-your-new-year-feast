@@ -141,8 +141,26 @@ class SharedDecoupledHead(nn.Module):
         super().__init__()
 
         self.cls_tower = nn.Sequential(
-            DepthwiseSeparableConv(in_ch=in_ch),
-            DepthwiseSeparableConv(in_ch=in_ch)
+            nn.Conv2d(
+                in_channels=in_ch,
+                out_channels=in_ch,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+                bias=False
+            ),
+            nn.GroupNorm(num_groups=8, num_channels=in_ch),
+            nn.SiLU(),
+            nn.Conv2d(
+                in_channels=in_ch,
+                out_channels=in_ch,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+                bias=False
+            ),
+            nn.GroupNorm(num_groups=8, num_channels=in_ch),
+            nn.SiLU(),
         )
         self.cls_pred = nn.Conv2d(
             in_channels=in_ch,
@@ -155,8 +173,26 @@ class SharedDecoupledHead(nn.Module):
         nn.init.constant_(self.cls_pred.bias, bias_value)
 
         self.reg_tower = nn.Sequential(
-            DepthwiseSeparableConv(in_ch=in_ch),
-            DepthwiseSeparableConv(in_ch=in_ch)
+            nn.Conv2d(
+                in_channels=in_ch,
+                out_channels=in_ch,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+                bias=False
+            ),
+            nn.GroupNorm(num_groups=8, num_channels=in_ch),
+            nn.SiLU(),
+            nn.Conv2d(
+                in_channels=in_ch,
+                out_channels=in_ch,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+                bias=False
+            ),
+            nn.GroupNorm(num_groups=8, num_channels=in_ch),
+            nn.SiLU(),
         )
         self.reg_pred = nn.Sequential(
             nn.Conv2d(

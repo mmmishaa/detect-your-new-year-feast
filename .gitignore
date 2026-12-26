@@ -4,3 +4,4 @@ AGENTS.md
 __pycache__/
 new_year_tables_dataset
 .vscode/
+weights/
