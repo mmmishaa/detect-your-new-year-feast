@@ -71,10 +71,11 @@ def assign_targets(points, strides, gt_boxes, gt_labels, size_ranges, num_classe
 
 class AnchorFreeLoss(nn.Module):
 
-    def __init__(self, reg_loss_cf, ctr_loss_cf, size_ranges, num_classes, valid_radius):
+    def __init__(self, cls_loss_cf, reg_loss_cf, ctr_loss_cf, size_ranges, num_classes, valid_radius):
 
         super().__init__()
 
+        self.cls_loss_cf = cls_loss_cf
         self.reg_loss_cf = reg_loss_cf
         self.ctr_loss_cf = ctr_loss_cf 
         self.size_ranges = size_ranges
@@ -133,11 +134,12 @@ class AnchorFreeLoss(nn.Module):
                 pos_reg = reg_all[pos_mask_all]
                 pred_boxes = decode_boxes(pos_reg, points_all, strides_all)
 
-                reg_loss = generalized_box_iou_loss(boxes1=pred_boxes, boxes2=target_boxes_all, reduction="sum") / max(1, total_pos)
+                reg_loss_per_point = generalized_box_iou_loss(boxes1=pred_boxes, boxes2=target_boxes_all, reduction="none")
+                reg_loss = (reg_loss_per_point * target_ctr_all).sum() / target_ctr_all.sum().clamp(min=1e-6)
                 ctr_loss = self.bce_loss(ctr_all[pos_mask_all].squeeze(-1), target_ctr_all) / max(1, total_pos)
 
             return {
-                "cls": cls_loss,
+                "cls": self.cls_loss_cf * cls_loss,
                 "reg": self.reg_loss_cf * reg_loss,
                 "ctr": self.ctr_loss_cf * ctr_loss,
-            }
+            }   
