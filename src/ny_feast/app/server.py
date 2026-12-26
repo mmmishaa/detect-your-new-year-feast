@@ -1,12 +1,17 @@
 import fastapi
 from fastapi.responses import FileResponse
-from ny_feast.inference.detector import DummyDetector
-from ny_feast.paths import STATIC_PATH
+from ny_feast.inference.detector import DummyDetector, AnchorFreeDetectorPytorch
+from ny_feast.paths import STATIC_PATH, WEIGHTS_PATH, CONFIGS_PATH
 import asyncio
 import time
 
 app = fastapi.FastAPI()
-detector = DummyDetector()
+#detector = DummyDetector()
+detector = AnchorFreeDetectorPytorch(
+    weights_path=WEIGHTS_PATH / "anchor_free_cnn" / "v2" / "anchor_free_cnn_stage1.pt",
+    classes_config_path=CONFIGS_PATH / "classes_config.yaml"
+)
+
 
 @app.get("/")
 async def index():
