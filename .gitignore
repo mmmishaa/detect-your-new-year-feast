@@ -5,3 +5,4 @@ __pycache__/
 new_year_tables_dataset
 .vscode/
 weights/
+.ssl/

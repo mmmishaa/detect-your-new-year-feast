@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Детекция новогоднего стола</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: rgba(15, 23, 36, 0.88);
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .hud-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
+    .dot.warn { background: var(--warn); }
+    .dot.err { background: var(--err); }
+
+    .metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .metric {
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .metric strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      background: #000;
+    }
+
+    #video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    #overlay {
+      position: absolute;
+      left: 0;
+      top: 0;
+      pointer-events: none;
+    }
+
+    .placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+      pointer-events: none;
+    }
+
+    .placeholder.hidden {
+      display: none;
+    }
+
+    .placeholder.error {
+      color: #fca5a5;
+    }
+
+    .hud-bottom {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      z-index: 10;
+    }
+
+    .pills {
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 6px;
+      overflow-x: auto;
+      min-height: 26px;
+      scrollbar-width: none;
+    }
+
+    .pills::-webkit-scrollbar {
+      display: none;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      background: rgba(30, 41, 59, 0.95);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .pill-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .pill-empty {
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      background: #1e293b;
+      cursor: pointer;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    #toggleBtn {
+      flex: 1;
+      background: var(--accent);
+      color: #082f49;
+      border-color: transparent;
+    }
+
+    #toggleBtn.running {
+      background: var(--err);
+      color: #fff;
+    }
+
+    #flipBtn {
+      flex: 0 0 auto;
+    }
+  </style>
+</head>
+<body>
+  <header class="hud-top">
+    <div class="status">
+      <span id="statusDot" class="dot"></span>
+      <span id="statusText">Готово к запуску</span>
+    </div>
+    <div class="metrics">
+      <span class="metric">FPS <strong id="mFps">—</strong></span>
+      <span class="metric">RTT <strong id="mRtt">—</strong></span>
+      <span class="metric">SRV <strong id="mSrv">—</strong></span>
+      <span class="metric">Кадр <strong id="mSize">—</strong></span>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div id="placeholder" class="placeholder">
+      Нажмите «Старт», чтобы включить камеру и отправить сжатые кадры на сервер.
+    </div>
+  </main>
+
+  <footer class="hud-bottom">
+    <div id="pills" class="pills">
+      <span class="pill pill-empty">Нет объектов</span>
+    </div>
+    <div class="controls">
+      <button id="toggleBtn" type="button">Старт</button>
+      <button id="flipBtn" type="button">Сменить камеру</button>
+    </div>
+  </footer>
+
+  <canvas id="capture" style="display: none"></canvas>
+
+  <script>
+    const MAX_SIDE = 512;
+    const JPEG_QUALITY = 0.7;
+
+    const CLASS_COLORS = [
+      "#ef4444", "#22c55e", "#f59e0b", "#3b82f6",
+      "#f97316", "#a855f7", "#06b6d4", "#ec4899",
+      "#84cc16", "#fb7185", "#14b8a6", "#c084fc",
+    ];
+
+    const video = document.getElementById("video");
+    const stage = document.getElementById("stage");
+    const overlay = document.getElementById("overlay");
+    const overlayCtx = overlay.getContext("2d");
+    const captureCanvas = document.getElementById("capture");
+    const captureCtx = captureCanvas.getContext("2d");
+    const placeholder = document.getElementById("placeholder");
+
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const mFps = document.getElementById("mFps");
+    const mRtt = document.getElementById("mRtt");
+    const mSrv = document.getElementById("mSrv");
+    const mSize = document.getElementById("mSize");
+    const pillsEl = document.getElementById("pills");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const flipBtn = document.getElementById("flipBtn");
+
+    let stream = null;
+    let ws = null;
+    let running = false;
+    let inFlight = false;
+    let facingMode = "environment";
+    let sendStartedAt = 0;
+    let lastFrameAt = 0;
+    let smoothFps = 0;
+    let smoothRtt = 0;
+    let smoothSrv = 0;
+    let lastMetricsDrawAt = 0;
+    let shownFps = NaN;
+    let shownRtt = NaN;
+    let shownSrv = NaN;
+    let rafId = null;
+
+    // Physical phone rotation (for iPhone Safari with Portrait Lock ON)
+    // 0 = upright, 90 = top points left (CCW), -90 = top points right (CW)
+    const isIOS =
+      (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") ||
+      /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const gravSign = isIOS ? -1 : 1;
+    let phoneRot = 0;
+    let sentRot = 0;
+    let motionBound = false;
+
+    // Exact rendered rectangle of <video> with object-fit: contain
+    let viewRect = { x: 0, y: 0, w: 0, h: 0 };
+
+    function onDeviceMotion(e) {
+      if (
+        window.innerWidth > window.innerHeight ||
+        (screen.orientation && screen.orientation.angle && screen.orientation.angle !== 0)
+      ) {
+        phoneRot = 0;
+        return;
+      }
+      const ag = e.accelerationIncludingGravity;
+      if (!ag || ag.x == null || ag.y == null) return;
+      const gx = gravSign * ag.x;
+      const gy = gravSign * ag.y;
+      if (Math.abs(gx) > 6.5 && Math.abs(gy) < 5.0) {
+        phoneRot = gx > 0 ? 90 : -90;
+      } else if (Math.abs(gy) > 6.5 && Math.abs(gx) < 5.0) {
+        phoneRot = 0;
+      }
+    }
+
+    function requestMotionPermission() {
+      if (typeof DeviceMotionEvent === "undefined") return;
+      const bind = () => {
+        if (!motionBound) {
+          motionBound = true;
+          window.addEventListener("devicemotion", onDeviceMotion);
+        }
+      };
+      if (typeof DeviceMotionEvent.requestPermission === "function") {
+        try {
+          DeviceMotionEvent.requestPermission()
+            .then((res) => {
+              if (res === "granted") bind();
+            })
+            .catch(() => {});
+        } catch {}
+      } else {
+        bind();
+      }
+    }
+
+    function mapBoxToScreen(box, rot) {
+      const [bx1, by1, bx2, by2] = box;
+      if (rot === 90) return [1 - by2, bx1, 1 - by1, bx2];
+      if (rot === -90) return [by1, 1 - bx2, by2, 1 - bx1];
+      return [bx1, by1, bx2, by2];
+    }
+
+    function fillRoundRect(ctx, x, y, w, h, r) {
+      const rad = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.lineTo(x + w - rad, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+      ctx.lineTo(x + w, y + h - rad);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+      ctx.lineTo(x + rad, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+      ctx.lineTo(x, y + rad);
+      ctx.quadraticCurveTo(x, y, x + rad, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function setStatus(text, tone = "") {
+      statusText.textContent = text;
+      statusDot.className = "dot" + (tone ? " " + tone : "");
+    }
+
+    function showPlaceholder(text, isError = false) {
+      placeholder.textContent = text;
+      placeholder.className = "placeholder" + (isError ? " error" : "");
+    }
+
+    function hidePlaceholder() {
+      placeholder.className = "placeholder hidden";
+    }
+
+    function resetMetrics() {
+      smoothFps = 0;
+      smoothRtt = 0;
+      smoothSrv = 0;
+      lastFrameAt = 0;
+      lastMetricsDrawAt = 0;
+      shownFps = NaN;
+      shownRtt = NaN;
+      shownSrv = NaN;
+      mFps.textContent = "—";
+      mRtt.textContent = "—";
+      mSrv.textContent = "—";
+      mSize.textContent = "—";
+      renderPills([]);
+    }
+
+    function syncOverlayRect() {
+      const stageRect = stage.getBoundingClientRect();
+      const sw = Math.max(1, stageRect.width);
+      const sh = Math.max(1, stageRect.height);
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+
+      if (!vw || !vh) {
+        viewRect = { x: 0, y: 0, w: sw, h: sh };
+      } else {
+        const videoAspect = vw / vh;
+        const stageAspect = sw / sh;
+        let renderW, renderH, offsetX, offsetY;
+        if (videoAspect > stageAspect) {
+          renderW = sw;
+          renderH = sw / videoAspect;
+          offsetX = 0;
+          offsetY = (sh - renderH) / 2;
+        } else {
+          renderH = sh;
+          renderW = sh * videoAspect;
+          offsetX = (sw - renderW) / 2;
+          offsetY = 0;
+        }
+        viewRect = { x: offsetX, y: offsetY, w: renderW, h: renderH };
+      }
+
+      const dpr = Math.max(2, window.devicePixelRatio || 1);
+      overlay.style.left = `${viewRect.x}px`;
+      overlay.style.top = `${viewRect.y}px`;
+      overlay.style.width = `${viewRect.w}px`;
+      overlay.style.height = `${viewRect.h}px`;
+      overlay.width = Math.max(1, Math.round(viewRect.w * dpr));
+      overlay.height = Math.max(1, Math.round(viewRect.h * dpr));
+      overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function clearOverlay() {
+      overlayCtx.clearRect(0, 0, viewRect.w, viewRect.h);
+    }
+
+    function colorForClass(classId) {
+      const idx = Math.abs(Number(classId) || 0) % CLASS_COLORS.length;
+      return CLASS_COLORS[idx];
+    }
+
+    function drawDetections(detections, rot = 0) {
+      clearOverlay();
+      if (!Array.isArray(detections) || detections.length === 0) return;
+
+      const w = viewRect.w;
+      const h = viewRect.h;
+
+      overlayCtx.font = "700 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+      overlayCtx.textBaseline = "middle";
+
+      for (const det of detections) {
+        const box = det.box;
+        if (!Array.isArray(box) || box.length !== 4) continue;
+
+        const [sx1, sy1, sx2, sy2] = mapBoxToScreen(box, rot);
+        const x1 = Math.max(0, Math.min(1, sx1)) * w;
+        const y1 = Math.max(0, Math.min(1, sy1)) * h;
+        const x2 = Math.max(0, Math.min(1, sx2)) * w;
+        const y2 = Math.max(0, Math.min(1, sy2)) * h;
+        const bw = x2 - x1;
+        const bh = y2 - y1;
+        if (bw <= 1 || bh <= 1) continue;
+
+        const color = colorForClass(det.class_id);
+        overlayCtx.strokeStyle = color;
+        overlayCtx.lineWidth = 2.5;
+        overlayCtx.strokeRect(x1, y1, bw, bh);
+
+        const score = typeof det.score === "number" ? ` ${det.score.toFixed(2)}` : "";
+        const text = `${det.label ?? "obj"}${score}`;
+        const padX = 6;
+        const textW = overlayCtx.measureText(text).width;
+        const badgeW = textW + padX * 2;
+        const badgeH = 18;
+
+        overlayCtx.save();
+        if (rot === 90) {
+          overlayCtx.translate(x2, y1);
+          overlayCtx.rotate(Math.PI / 2);
+          const availTop = w - x2;
+          const bx = Math.max(-y1, Math.min(0, h - y1 - badgeW));
+          const by = availTop >= badgeH + 1 ? -badgeH - 1 : -availTop;
+          overlayCtx.fillStyle = color;
+          fillRoundRect(overlayCtx, bx, by, badgeW, badgeH, 5);
+          overlayCtx.fillStyle = "#ffffff";
+          overlayCtx.fillText(text, bx + padX, by + badgeH / 2 + 0.5);
+        } else if (rot === -90) {
+          overlayCtx.translate(x1, y2);
+          overlayCtx.rotate(-Math.PI / 2);
+          const availTop = x1;
+          const bx = Math.max(y2 - h, Math.min(0, y2 - badgeW));
+          const by = availTop >= badgeH + 1 ? -badgeH - 1 : -availTop;
+          overlayCtx.fillStyle = color;
+          fillRoundRect(overlayCtx, bx, by, badgeW, badgeH, 5);
+          overlayCtx.fillStyle = "#ffffff";
+          overlayCtx.fillText(text, bx + padX, by + badgeH / 2 + 0.5);
+        } else {
+          const bx = Math.min(x1, Math.max(0, w - badgeW));
+          const by = Math.max(0, y1 - badgeH - 2);
+          overlayCtx.fillStyle = color;
+          fillRoundRect(overlayCtx, bx, by, badgeW, badgeH, 5);
+          overlayCtx.fillStyle = "#ffffff";
+          overlayCtx.fillText(text, bx + padX, by + badgeH / 2 + 0.5);
+        }
+        overlayCtx.restore();
+      }
+    }
+
+    function renderPills(detections) {
+      pillsEl.innerHTML = "";
+      if (!Array.isArray(detections) || detections.length === 0) {
+        const empty = document.createElement("span");
+        empty.className = "pill pill-empty";
+        empty.textContent = "Нет объектов";
+        pillsEl.appendChild(empty);
+        return;
+      }
+
+      const counts = new Map();
+      for (const det of detections) {
+        const label = String(det.label ?? "obj");
+        const prev = counts.get(label);
+        if (prev) {
+          prev.count += 1;
+        } else {
+          counts.set(label, { count: 1, classId: det.class_id });
+        }
+      }
+
+      for (const [label, info] of counts.entries()) {
+        const pill = document.createElement("span");
+        pill.className = "pill";
+        const swatch = document.createElement("span");
+        swatch.className = "pill-swatch";
+        swatch.style.background = colorForClass(info.classId);
+        const txt = document.createElement("span");
+        txt.textContent = info.count > 1 ? `${label} ×${info.count}` : label;
+        pill.appendChild(swatch);
+        pill.appendChild(txt);
+        pillsEl.appendChild(pill);
+      }
+    }
+
+    function scheduleNextFrame() {
+      if (!running) return;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        sendFrame();
+      });
+    }
+
+    function sendFrame() {
+      if (!running || inFlight) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      if (!vw || !vh) {
+        scheduleNextFrame();
+        return;
+      }
+
+      const scale = MAX_SIDE / Math.max(vw, vh);
+      sentRot = phoneRot;
+      let cw, ch;
+      if (sentRot === 90 || sentRot === -90) {
+        cw = Math.max(1, Math.round(vh * scale));
+        ch = Math.max(1, Math.round(vw * scale));
+      } else {
+        cw = Math.max(1, Math.round(vw * scale));
+        ch = Math.max(1, Math.round(vh * scale));
+      }
+      if (captureCanvas.width !== cw || captureCanvas.height !== ch) {
+        captureCanvas.width = cw;
+        captureCanvas.height = ch;
+      }
+
+      captureCtx.setTransform(1, 0, 0, 1, 0, 0);
+      if (sentRot === 90) {
+        captureCtx.translate(0, ch);
+        captureCtx.rotate(-Math.PI / 2);
+        captureCtx.drawImage(video, 0, 0, ch, cw);
+      } else if (sentRot === -90) {
+        captureCtx.translate(cw, 0);
+        captureCtx.rotate(Math.PI / 2);
+        captureCtx.drawImage(video, 0, 0, ch, cw);
+      } else {
+        captureCtx.drawImage(video, 0, 0, cw, ch);
+      }
+      inFlight = true;
+      sendStartedAt = performance.now();
+
+      captureCanvas.toBlob(
+        (blob) => {
+          if (!blob || !running || !ws || ws.readyState !== WebSocket.OPEN) {
+            inFlight = false;
+            return;
+          }
+          ws.send(blob);
+        },
+        "image/jpeg",
+        JPEG_QUALITY
+      );
+    }
+
+    function openWebSocket() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${proto}//${location.host}/ws`;
+      const socket = new WebSocket(url);
+      ws = socket;
+
+      setStatus("Подключение…", "warn");
+
+      socket.onopen = () => {
+        if (ws !== socket || !running) return;
+        setStatus("В эфире", "ok");
+        inFlight = false;
+        scheduleNextFrame();
+      };
+
+      socket.onmessage = (event) => {
+        if (ws !== socket || !running) return;
+        let data;
+        try {
+          data = JSON.parse(event.data);
+        } catch {
+          inFlight = false;
+          scheduleNextFrame();
+          return;
+        }
+
+        const now = performance.now();
+        const rtt = now - sendStartedAt;
+        smoothRtt = smoothRtt === 0 ? rtt : smoothRtt * 0.85 + rtt * 0.15;
+        if (typeof data.server_ms === "number") {
+          smoothSrv = smoothSrv === 0 ? data.server_ms : smoothSrv * 0.85 + data.server_ms * 0.15;
+        }
+        if (lastFrameAt > 0) {
+          const instFps = 1000 / Math.max(1, now - lastFrameAt);
+          smoothFps = smoothFps === 0 ? instFps : smoothFps * 0.85 + instFps * 0.15;
+        }
+        lastFrameAt = now;
+
+        if (now - lastMetricsDrawAt >= 300) {
+          lastMetricsDrawAt = now;
+          if (smoothFps > 0 && (Number.isNaN(shownFps) || Math.abs(smoothFps - shownFps) >= 0.1)) {
+            shownFps = smoothFps;
+            mFps.textContent = shownFps.toFixed(1);
+          }
+          if (smoothRtt > 0 && (Number.isNaN(shownRtt) || Math.abs(smoothRtt - shownRtt) >= 1)) {
+            shownRtt = smoothRtt;
+            mRtt.textContent = `${Math.round(shownRtt)}ms`;
+          }
+          if (smoothSrv > 0 && (Number.isNaN(shownSrv) || Math.abs(smoothSrv - shownSrv) >= 0.1)) {
+            shownSrv = smoothSrv;
+            mSrv.textContent = `${shownSrv.toFixed(1)}ms`;
+          }
+        }
+        if (data.frame_w && data.frame_h) {
+          mSize.textContent = `${data.frame_w}×${data.frame_h}`;
+        }
+
+        const detections = Array.isArray(data.detections) ? data.detections : [];
+        drawDetections(detections, sentRot);
+        renderPills(detections);
+
+        inFlight = false;
+        scheduleNextFrame();
+      };
+
+      socket.onerror = () => {
+        if (ws !== socket) return;
+        setStatus("Ошибка соединения", "err");
+      };
+
+      socket.onclose = () => {
+        if (ws !== socket) return;
+        inFlight = false;
+        if (running) {
+          setStatus("Соединение потеряно", "err");
+          stopAll({ keepMessage: true });
+        }
+      };
+    }
+
+    async function startCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error(
+          "Браузер заблокировал доступ к камере. Для работы с телефона откройте страницу по HTTPS (или через cloudflared tunnel). На самом ноутбуке работает http://localhost:8000."
+        );
+      }
+
+      const constraints = {
+        audio: false,
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+      };
+
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+      video.srcObject = stream;
+      await video.play();
+      syncOverlayRect();
+    }
+
+    async function startAll() {
+      toggleBtn.disabled = true;
+      flipBtn.disabled = true;
+      resetMetrics();
+      setStatus("Запуск камеры…", "warn");
+
+      try {
+        await startCamera();
+        running = true;
+        hidePlaceholder();
+        toggleBtn.textContent = "Стоп";
+        toggleBtn.classList.add("running");
+        openWebSocket();
+      } catch (err) {
+        stopAll({ keepMessage: true });
+        setStatus("Нет доступа к камере", "err");
+        showPlaceholder(err && err.message ? err.message : "Не удалось запустить камеру.", true);
+      } finally {
+        toggleBtn.disabled = false;
+        flipBtn.disabled = false;
+      }
+    }
+
+    function stopAll({ keepMessage = false } = {}) {
+      running = false;
+      inFlight = false;
+
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+
+      if (ws) {
+        const oldWs = ws;
+        ws = null;
+        oldWs.onclose = null;
+        oldWs.onerror = null;
+        oldWs.onmessage = null;
+        try { oldWs.close(); } catch {}
+      }
+
+      if (stream) {
+        for (const track of stream.getTracks()) track.stop();
+        stream = null;
+      }
+      video.srcObject = null;
+
+      clearOverlay();
+      toggleBtn.textContent = "Старт";
+      toggleBtn.classList.remove("running");
+
+      if (!keepMessage) {
+        setStatus("Остановлено");
+        showPlaceholder("Нажмите «Старт», чтобы включить камеру и отправить сжатые кадры на сервер.");
+      }
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      if (running) {
+        stopAll();
+      } else {
+        // Must be called synchronously inside the click handler on iOS Safari
+        requestMotionPermission();
+        startAll();
+      }
+    });
+
+    flipBtn.addEventListener("click", async () => {
+      facingMode = facingMode === "environment" ? "user" : "environment";
+      if (!running) {
+        setStatus(facingMode === "environment" ? "Тыльная камера" : "Фронтальная камера");
+        return;
+      }
+      // Restart camera stream while keeping the session smooth
+      flipBtn.disabled = true;
+      toggleBtn.disabled = true;
+      inFlight = false;
+      if (stream) {
+        for (const track of stream.getTracks()) track.stop();
+        stream = null;
+      }
+      try {
+        await startCamera();
+        setStatus("В эфире", "ok");
+        scheduleNextFrame();
+      } catch (err) {
+        stopAll({ keepMessage: true });
+        setStatus("Ошибка камеры", "err");
+        showPlaceholder(err && err.message ? err.message : "Не удалось переключить камеру.", true);
+      } finally {
+        flipBtn.disabled = false;
+        toggleBtn.disabled = false;
+      }
+    });
+
+    video.addEventListener("loadedmetadata", syncOverlayRect);
+    video.addEventListener("resize", syncOverlayRect);
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => syncOverlayRect()).observe(stage);
+    }
+    window.addEventListener("resize", () => {
+      syncOverlayRect();
+    });
+    window.addEventListener("orientationchange", () => {
+      setTimeout(syncOverlayRect, 150);
+    });
+    window.addEventListener("pagehide", () => stopAll());
+  </script>
+</body>
+</html>
