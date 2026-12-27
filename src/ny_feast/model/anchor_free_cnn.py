@@ -6,15 +6,32 @@ from ny_feast.model.decode_func import decode_and_nms
 
 class AnchorFreeCnn(nn.Module):
 
-    def __init__(self, backbone, num_classes, score_threshold, nms_iou_threshold, max_boxes=100, fpn_ch=128):
+    def __init__(self,
+        backbone, 
+        num_classes, 
+        score_threshold, 
+        nms_iou_threshold, 
+        max_boxes=100, 
+        fpn_ch=128,
+        use_panet = False,
+        use_ctr = True
+    ):
 
         super().__init__()
+
+        self.use_panet = use_panet
+        self.use_ctr = use_ctr
 
         self.backbone = backbone
         ch3, ch4, ch5 = backbone.feature_info.channels()
         self.strides = backbone.feature_info.reduction()
-        self.fpn = FPN(out_ch=fpn_ch, ch3=ch3, ch4=ch4, ch5=ch5)
-        self.head = SharedDecoupledHead(in_ch=fpn_ch, num_classes=num_classes)
+
+        if not self.use_panet:
+            self.fpn = FPN(out_ch=fpn_ch, ch3=ch3, ch4=ch4, ch5=ch5)
+        else:
+            self.fpn = PANet(out_ch=fpn_ch, ch3=ch3, ch4=ch4, ch5=ch5)
+
+        self.head = SharedDecoupledHead(in_ch=fpn_ch, num_classes=num_classes, use_ctr=self.use_ctr)
 
         self.score_threshold = score_threshold
         self.nms_iou_threshold = nms_iou_threshold
@@ -50,13 +67,23 @@ class AnchorFreeCnn(nn.Module):
         if self.training:
             return {"cls": cls_all, "reg": reg_all, "ctr": ctr_all, "points": points, "strides": strides}
         else:
-            output = decode_and_nms(cls_all, reg_all, ctr_all, points, strides, self.score_threshold, self.nms_iou_threshold, img_h, img_w, self.max_boxes)
+            output = decode_and_nms(
+                cls_all, 
+                reg_all, 
+                ctr_all, 
+                points, 
+                strides, 
+                self.score_threshold, 
+                self.nms_iou_threshold, 
+                img_h, 
+                img_w, 
+                self.max_boxes
+            )
             return output
-                
 
 class DepthwiseSeparableConv(nn.Module):
 
-    def __init__(self, in_ch):
+    def __init__(self, in_ch, stride=1):
 
         super().__init__()
 
@@ -65,7 +92,7 @@ class DepthwiseSeparableConv(nn.Module):
                 in_channels=in_ch,
                 out_channels=in_ch,
                 kernel_size=3,
-                stride=1,
+                stride=stride,
                 padding=1,
                 groups=in_ch,
                 bias=False
@@ -134,11 +161,38 @@ class FPN(nn.Module):
 
         return P3, P4, P5
 
+class PANet(FPN):
+
+    def __init__(self, out_ch, ch3, ch4, ch5):
+
+        super().__init__(out_ch, ch3, ch4, ch5)
+
+        self.down3 = DepthwiseSeparableConv(in_ch=out_ch, stride=2)
+        self.down4 = DepthwiseSeparableConv(in_ch=out_ch, stride=2)
+
+        self.up_conv4 = DepthwiseSeparableConv(in_ch=out_ch, stride=1)
+        self.up_conv5 = DepthwiseSeparableConv(in_ch=out_ch, stride=1)
+
+    def forward(self, C3, C4, C5):
+        P3, P4, P5 = super().forward(C3, C4, C5)
+
+        N3 = P3
+
+        n3_down = self.down3(N3)
+        N4 = self.up_conv4(n3_down + P4)
+
+        n4_down = self.down4(N4)
+        N5 = self.up_conv5(n4_down + P5)
+
+        return N3, N4, N5
+
 class SharedDecoupledHead(nn.Module):
 
-    def __init__(self, in_ch=128, num_classes=12, num_levels=3, prior_prob=0.01):
+    def __init__(self, in_ch=128, num_classes=12, num_levels=3, prior_prob=0.01, use_ctr=True):
 
         super().__init__()
+
+        self.use_ctr = use_ctr
 
         self.cls_tower = nn.Sequential(
             nn.Conv2d(
@@ -207,13 +261,14 @@ class SharedDecoupledHead(nn.Module):
 
         self.log_scales = nn.Parameter(torch.zeros(num_levels))
 
-        self.ctr_pred = nn.Conv2d(
-            in_channels=in_ch,
-            out_channels=1,
-            kernel_size=1,
-            stride=1,
-            padding=0
-        )
+        if self.use_ctr:
+            self.ctr_pred = nn.Conv2d(
+                in_channels=in_ch,
+                out_channels=1,
+                kernel_size=1,
+                stride=1,
+                padding=0
+            )
 
     def forward(self, features):
         all_out = {"cls": [], "reg": [], "ctr": []}
@@ -224,16 +279,19 @@ class SharedDecoupledHead(nn.Module):
             reg_tower = self.reg_tower(p_level)
             reg_pred = self.reg_pred(reg_tower) * torch.exp(self.log_scales[idx])
 
-            ctr_pred = self.ctr_pred(reg_tower)
+            if self.use_ctr:
+                ctr_pred = self.ctr_pred(reg_tower)
+                all_out["ctr"].append(ctr_pred.permute(0, 2, 3, 1).flatten(1, 2))
 
             all_out["cls"].append(cls_pred.permute(0, 2, 3, 1).flatten(1, 2))
             all_out["reg"].append(reg_pred.permute(0, 2, 3, 1).flatten(1, 2))
-            all_out["ctr"].append(ctr_pred.permute(0, 2, 3, 1).flatten(1, 2))
 
         cls_all = torch.cat(all_out["cls"], dim=1)
         reg_all = torch.cat(all_out["reg"], dim=1)
-        ctr_all = torch.cat(all_out["ctr"], dim=1)
+
+        if self.use_ctr:
+            ctr_all = torch.cat(all_out["ctr"], dim=1)
+        else:
+            ctr_all = None
 
         return cls_all, reg_all, ctr_all
-        
-

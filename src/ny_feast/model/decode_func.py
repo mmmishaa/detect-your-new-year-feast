@@ -25,10 +25,15 @@ def box_checking(reg_boxes, img_h, img_w):
 
 def decode_and_nms(cls_all, reg_all, ctr_all, points, strides, score_thresh, nms_iou_threshold, img_h, img_w, max_boxes=100):
     output_list = []
-    for cls_logits, reg_ltrb, ctr_logit in zip(cls_all, reg_all, ctr_all):
+    ctr_iter = [None] * cls_all.shape[0] if ctr_all is None else ctr_all
+    for cls_logits, reg_ltrb, ctr_logit in zip(cls_all, reg_all, ctr_iter):
         reg_boxes = decode_boxes(reg_ltrb, points, strides)
 
-        scores = torch.sqrt(torch.sigmoid(cls_logits) * torch.sigmoid(ctr_logit))
+        if ctr_all is None:
+            scores = torch.sigmoid(cls_logits)
+        else:
+            scores = torch.sqrt(torch.sigmoid(cls_logits) * torch.sigmoid(ctr_logit))
+            
         scores_valid_bool = scores > score_thresh
 
         row_ids, col_ids = torch.where(scores_valid_bool)

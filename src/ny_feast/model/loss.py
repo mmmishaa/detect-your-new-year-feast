@@ -69,12 +69,34 @@ def assign_targets(points, strides, gt_boxes, gt_labels, size_ranges, num_classe
 
     return pos_mask, target_cls, target_boxes, target_ctr
 
+def pairwise_iou(pred_boxes, target_boxes):
+    ix1 = torch.maximum(pred_boxes[:, 0], target_boxes[:, 0])
+    iy1 = torch.maximum(pred_boxes[:, 1], target_boxes[:, 1])
+    ix2 = torch.minimum(pred_boxes[:, 2], target_boxes[:, 2])
+    iy2 = torch.minimum(pred_boxes[:, 3], target_boxes[:, 3])
+
+    area1 = (pred_boxes[:, 2] - pred_boxes[:, 0]) * (pred_boxes[:, 3] - pred_boxes[:, 1])
+    area2 = (target_boxes[:, 2] - target_boxes[:, 0]) * (target_boxes[:, 3] - target_boxes[:, 1])
+
+    intersection = (ix2 - ix1).clamp(min=0.0) * (iy2 - iy1).clamp(min=0.0)
+    union = area1 + area2 - intersection
+
+    iou_score = (intersection / union.clamp(min=1e-6)).clamp(min=0.0, max=1.0)
+
+    return iou_score
+
+def quality_focal_loss(inputs, targets, bce_loss, qfl_beta=2):
+    # inputs, targets (B, N, 12)
+    cls_loss = (torch.pow(torch.abs(targets - torch.sigmoid(inputs)), qfl_beta) * bce_loss(inputs, targets)).sum()
+    return cls_loss
+
 class AnchorFreeLoss(nn.Module):
 
-    def __init__(self, cls_loss_cf, reg_loss_cf, ctr_loss_cf, size_ranges, num_classes, valid_radius):
+    def __init__(self, cls_loss_cf, reg_loss_cf, ctr_loss_cf, size_ranges, num_classes, valid_radius, use_qfl=False):
 
         super().__init__()
 
+        self.use_qfl = use_qfl
         self.cls_loss_cf = cls_loss_cf
         self.reg_loss_cf = reg_loss_cf
         self.ctr_loss_cf = ctr_loss_cf 
@@ -82,12 +104,13 @@ class AnchorFreeLoss(nn.Module):
         self.num_classes = num_classes
         self.valid_radius = valid_radius
 
-        self.bce_loss = BCEWithLogitsLoss(reduction="sum")
+        self.bce_loss_sum = BCEWithLogitsLoss(reduction="sum")
+        self.bce_loss_none = BCEWithLogitsLoss(reduction="none")
 
     def forward(self, preds, targets):
         cls_all = preds["cls"].float()
         reg_all = preds["reg"].float()
-        ctr_all = preds["ctr"].float()
+        ctr_all = preds["ctr"].float() if preds["ctr"] is not None else None
         points = preds["points"].float()
         strides = preds["strides"].float()
 
@@ -125,21 +148,41 @@ class AnchorFreeLoss(nn.Module):
 
             total_pos = target_boxes_all.shape[0]
 
-            cls_loss = sigmoid_focal_loss(inputs=cls_all, targets=target_cls_all, reduction="sum") / max(1, total_pos)
+            if self.use_qfl:
+                if total_pos == 0:
+                    reg_loss = reg_all.sum() * 0.0
+                else:
+                    pos_reg = reg_all[pos_mask_all]
+                    pred_boxes = decode_boxes(pos_reg, points_all, strides_all)
 
-            if total_pos == 0:
-                reg_loss = reg_all.sum() * 0.0
-                ctr_loss = ctr_all.sum() * 0.0
+                    reg_loss_per_point = generalized_box_iou_loss(boxes1=pred_boxes, boxes2=target_boxes_all, reduction="none")
+                    reg_loss = (reg_loss_per_point * target_ctr_all).sum() / target_ctr_all.sum().clamp(min=1e-6)
+
+                    iou_preds_gts = pairwise_iou(pred_boxes, target_boxes_all).detach()
+                    target_cls_all[pos_mask_all] = target_cls_all[pos_mask_all] * iou_preds_gts.unsqueeze(-1)
+
+                cls_loss = quality_focal_loss(inputs=cls_all, targets=target_cls_all, bce_loss=self.bce_loss_none) / max(1, total_pos)
+
+                return {
+                    "cls": self.cls_loss_cf * cls_loss,
+                    "reg": self.reg_loss_cf * reg_loss
+                }   
+            
             else:
-                pos_reg = reg_all[pos_mask_all]
-                pred_boxes = decode_boxes(pos_reg, points_all, strides_all)
+                cls_loss = sigmoid_focal_loss(inputs=cls_all, targets=target_cls_all, reduction="sum") / max(1, total_pos)
+                if total_pos == 0:
+                    reg_loss = reg_all.sum() * 0.0
+                    ctr_loss = ctr_all.sum() * 0.0
+                else:
+                    pos_reg = reg_all[pos_mask_all]
+                    pred_boxes = decode_boxes(pos_reg, points_all, strides_all)
 
-                reg_loss_per_point = generalized_box_iou_loss(boxes1=pred_boxes, boxes2=target_boxes_all, reduction="none")
-                reg_loss = (reg_loss_per_point * target_ctr_all).sum() / target_ctr_all.sum().clamp(min=1e-6)
-                ctr_loss = self.bce_loss(ctr_all[pos_mask_all].squeeze(-1), target_ctr_all) / max(1, total_pos)
+                    reg_loss_per_point = generalized_box_iou_loss(boxes1=pred_boxes, boxes2=target_boxes_all, reduction="none")
+                    reg_loss = (reg_loss_per_point * target_ctr_all).sum() / target_ctr_all.sum().clamp(min=1e-6)
+                    ctr_loss = self.bce_loss_sum(ctr_all[pos_mask_all].squeeze(-1), target_ctr_all) / max(1, total_pos)
 
-            return {
-                "cls": self.cls_loss_cf * cls_loss,
-                "reg": self.reg_loss_cf * reg_loss,
-                "ctr": self.ctr_loss_cf * ctr_loss,
-            }   
+                return {
+                    "cls": self.cls_loss_cf * cls_loss,
+                    "reg": self.reg_loss_cf * reg_loss,
+                    "ctr": self.ctr_loss_cf * ctr_loss,
+                }   
