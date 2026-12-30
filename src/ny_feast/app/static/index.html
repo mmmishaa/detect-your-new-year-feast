@@ -188,6 +188,45 @@
       gap: 10px;
     }
 
+    .tune-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .tune-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+
+    .tune-item.grow {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .tune-item strong {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      min-width: 30px;
+    }
+
+    #thrSlider {
+      flex: 1;
+      min-width: 70px;
+      accent-color: var(--accent);
+    }
+
+    #agnosticToggle {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--accent);
+    }
+
     button {
       appearance: none;
       border: 1px solid var(--border);
@@ -252,6 +291,17 @@
     <div id="pills" class="pills">
       <span class="pill pill-empty">Нет объектов</span>
     </div>
+    <div class="tune-row">
+      <label class="tune-item grow" for="thrSlider">
+        <span>Порог</span>
+        <input id="thrSlider" type="range" min="0.20" max="0.75" step="0.05" value="0.40" />
+        <strong id="thrVal">0.40</strong>
+      </label>
+      <label class="tune-item" for="agnosticToggle">
+        <input id="agnosticToggle" type="checkbox" />
+        <span>Межкл. NMS</span>
+      </label>
+    </div>
     <div class="controls">
       <button id="toggleBtn" type="button">Старт</button>
       <button id="flipBtn" type="button">Сменить камеру</button>
@@ -287,6 +337,24 @@
     const pillsEl = document.getElementById("pills");
     const toggleBtn = document.getElementById("toggleBtn");
     const flipBtn = document.getElementById("flipBtn");
+    const thrSlider = document.getElementById("thrSlider");
+    const thrVal = document.getElementById("thrVal");
+    const agnosticToggle = document.getElementById("agnosticToggle");
+
+    function sendConfig() {
+      const thr = parseFloat(thrSlider.value);
+      thrVal.textContent = thr.toFixed(2);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: "config",
+          score_threshold: thr,
+          agnostic_nms: agnosticToggle.checked,
+        }));
+      }
+    }
+
+    thrSlider.addEventListener("input", sendConfig);
+    agnosticToggle.addEventListener("change", sendConfig);
 
     let stream = null;
     let ws = null;
@@ -634,6 +702,7 @@
         if (ws !== socket || !running) return;
         setStatus("В эфире", "ok");
         inFlight = false;
+        sendConfig();
         scheduleNextFrame();
       };
 
